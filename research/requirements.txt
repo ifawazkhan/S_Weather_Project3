@@ -1,0 +1,4 @@
+# Extra libraries for the research scripts (on top of ../requirements.txt):
+#   python -m pip install -r research/requirements.txt
+drain3>=0.9
+networkx>=3.0
