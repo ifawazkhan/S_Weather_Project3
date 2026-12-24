@@ -36,10 +36,7 @@ def compute_baseline(clean: pd.DataFrame, until: pd.Timestamp = TRAIN_END) -> tu
     #         stds = history.groupby("station")[GROUND_COLUMNS].std()
     # HINT 3: return means, stds
     # YOUR CODE HERE
-    history = clean[clean["timestamp"] < until]                     # only 1-10 Nov: learn "normal" from the past
-    means = history.groupby("station")[GROUND_COLUMNS].mean()       # the usual value of each station
-    stds = history.groupby("station")[GROUND_COLUMNS].std()         # how much it usually wiggles (sample std)
-    return means, stds
+    raise NotImplementedError("TODO: implement compute_baseline() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
 
 
 def add_zscores(clean: pd.DataFrame, means: pd.DataFrame, stds: pd.DataFrame) -> pd.DataFrame:
@@ -57,12 +54,7 @@ def add_zscores(clean: pd.DataFrame, means: pd.DataFrame, stds: pd.DataFrame) ->
     #             scored[z_column(column)] = (scored[column] - mean) / std
     # HINT 3: return scored
     # YOUR CODE HERE
-    scored = clean.copy()                                           # never change the table we were given
-    for column in GROUND_COLUMNS:
-        mean = scored["station"].map(means[column])                 # each row gets ITS station's normal value
-        std = scored["station"].map(stds[column])                   # ... and ITS station's normal wiggle
-        scored[z_column(column)] = (scored[column] - mean) / std    # z = (x - mean) / std
-    return scored
+    raise NotImplementedError("TODO: implement add_zscores() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
 
 
 def flag_anomalies(scored: pd.DataFrame, threshold: float = Z_THRESHOLD) -> pd.DataFrame:
