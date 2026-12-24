@@ -36,7 +36,10 @@ def compute_baseline(clean: pd.DataFrame, until: pd.Timestamp = TRAIN_END) -> tu
     #         stds = history.groupby("station")[GROUND_COLUMNS].std()
     # HINT 3: return means, stds
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement compute_baseline() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
+    history = clean[clean["timestamp"] < until]                     # only 1-10 Nov: learn "normal" from the past
+    means = history.groupby("station")[GROUND_COLUMNS].mean()       # the usual value of each station
+    stds = history.groupby("station")[GROUND_COLUMNS].std()         # how much it usually wiggles (sample std)
+    return means, stds
 
 
 def add_zscores(clean: pd.DataFrame, means: pd.DataFrame, stds: pd.DataFrame) -> pd.DataFrame:
