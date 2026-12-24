@@ -57,7 +57,12 @@ def add_zscores(clean: pd.DataFrame, means: pd.DataFrame, stds: pd.DataFrame) ->
     #             scored[z_column(column)] = (scored[column] - mean) / std
     # HINT 3: return scored
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement add_zscores() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
+    scored = clean.copy()                                           # never change the table we were given
+    for column in GROUND_COLUMNS:
+        mean = scored["station"].map(means[column])                 # each row gets ITS station's normal value
+        std = scored["station"].map(stds[column])                   # ... and ITS station's normal wiggle
+        scored[z_column(column)] = (scored[column] - mean) / std    # z = (x - mean) / std
+    return scored
 
 
 def flag_anomalies(scored: pd.DataFrame, threshold: float = Z_THRESHOLD) -> pd.DataFrame:
