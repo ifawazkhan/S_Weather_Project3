@@ -36,7 +36,10 @@ def compute_baseline(clean: pd.DataFrame, until: pd.Timestamp = TRAIN_END) -> tu
     #         stds = history.groupby("station")[GROUND_COLUMNS].std()
     # HINT 3: return means, stds
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement compute_baseline() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
+    history = clean[clean["timestamp"] < until]
+    means = history.groupby("station")[GROUND_COLUMNS].mean()
+    stds = history.groupby("station")[GROUND_COLUMNS].std()
+    return means, stds
 
 
 def add_zscores(clean: pd.DataFrame, means: pd.DataFrame, stds: pd.DataFrame) -> pd.DataFrame:
@@ -54,7 +57,12 @@ def add_zscores(clean: pd.DataFrame, means: pd.DataFrame, stds: pd.DataFrame) ->
     #             scored[z_column(column)] = (scored[column] - mean) / std
     # HINT 3: return scored
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement add_zscores() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
+    scored = clean.copy()
+    for column in GROUND_COLUMNS:
+        mean = scored["station"].map(means[column])
+        std = scored["station"].map(stds[column])
+        scored[z_column(column)] = (scored[column] - mean) / std
+    return scored
 
 
 def flag_anomalies(scored: pd.DataFrame, threshold: float = Z_THRESHOLD) -> pd.DataFrame:
@@ -75,7 +83,13 @@ def flag_anomalies(scored: pd.DataFrame, threshold: float = Z_THRESHOLD) -> pd.D
     #                                      for row in extreme.to_numpy()]
     # HINT 4: return flagged
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement flag_anomalies() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
+    flagged = scored.copy()
+    extreme = flagged[z_columns].abs() >= threshold
+    flagged["is_anomaly"] = extreme.any(axis=1)
+    flagged["max_abs_z"] = flagged[z_columns].abs().max(axis=1)
+    flagged["anomaly_reason"] = [",".join(column for column, hit in zip(GROUND_COLUMNS, row) if hit)
+                                 for row in extreme.to_numpy()]
+    return flagged
 
 
 def find_episodes(flagged: pd.DataFrame, max_gap_minutes: int = 20) -> pd.DataFrame:
@@ -104,7 +118,19 @@ def find_episodes(flagged: pd.DataFrame, max_gap_minutes: int = 20) -> pd.DataFr
     #         episodes.insert(0, "episode_id", range(1, len(episodes) + 1))
     #         return episodes[EPISODE_COLUMNS]
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement find_episodes() in src/sentinel/anomalies.py - follow the HINT comments, then run: python check_progress.py")
+    gap = anomalies.groupby("station")["timestamp"].diff()
+    anomalies["episode"] = (gap.isna() | (gap > pd.Timedelta(minutes=max_gap_minutes))).cumsum()
+    episodes = anomalies.groupby("episode").agg(
+        station=("station", "first"),
+        start=("timestamp", "min"),
+        end=("timestamp", "max"),
+        readings=("timestamp", "size"),
+        max_abs_z=("max_abs_z", "max"),
+        reasons=("anomaly_reason", lambda texts: ",".join(sorted({name for text in texts for name in text.split(",") if name}))),
+    )
+    episodes = episodes.sort_values(["start", "station"]).reset_index(drop=True)
+    episodes.insert(0, "episode_id", range(1, len(episodes) + 1))
+    return episodes[EPISODE_COLUMNS]
 
 
 def legacy_alarms(log: pd.DataFrame) -> pd.DataFrame:
