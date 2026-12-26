@@ -42,7 +42,11 @@ def make_target(flagged: pd.DataFrame, horizon_minutes: int = HORIZON_MINUTES) -
     #         and combine k = 1 ... steps with "or":   target = target | future.astype(bool)
     # HINT 3: return target.reindex(flagged.index)      (same row order as the input)
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement make_target() in src/sentinel/features.py - follow the HINT comments, then run: python check_progress.py")
+    target = pd.Series(False, index=ordered.index)
+    for k in range(1, steps + 1):
+        future = ordered.groupby("station")["is_anomaly"].shift(-k, fill_value=False)
+        target = target | future.astype(bool)
+    return target.reindex(flagged.index)
 
 
 def make_features(flagged: pd.DataFrame) -> pd.DataFrame:
@@ -74,7 +78,15 @@ def make_features(flagged: pd.DataFrame) -> pd.DataFrame:
     #         features["hour_sin"] = np.sin(2 * np.pi * hour / 24)      (and hour_cos with np.cos)
     # HINT 5: return features.reindex(flagged.index)
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement make_features() in src/sentinel/features.py - follow the HINT comments, then run: python check_progress.py")
+    features = ordered[READING_COLUMNS].copy()
+    for column, name in changes.items():
+        features[name] = ordered[column] - by_station[column].shift(3)
+    features["lightning_30m"] = by_station["lightning"].transform(lambda s: s.rolling(3, min_periods=1).sum())
+    features["rain_60m"] = by_station["rain_mm"].transform(lambda s: s.rolling(6, min_periods=1).sum())
+    hour = ordered["timestamp"].dt.hour + ordered["timestamp"].dt.minute / 60
+    features["hour_sin"] = np.sin(2 * np.pi * hour / 24)
+    features["hour_cos"] = np.cos(2 * np.pi * hour / 24)
+    return features.reindex(flagged.index)
 
 
 def add_upstream_feature(flagged: pd.DataFrame, features: pd.DataFrame, window_minutes: int = 60) -> pd.DataFrame:
@@ -101,7 +113,18 @@ def add_upstream_feature(flagged: pd.DataFrame, features: pd.DataFrame, window_m
     #         result["upstream_anomaly_60m"] = values.reindex(keys).to_numpy()
     #         return result
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement add_upstream_feature() in src/sentinel/features.py - follow the HINT comments, then run: python check_progress.py")
+    wide = flagged.pivot(index="timestamp", columns="station", values="is_anomaly").astype(float)
+    recent = wide.rolling(steps, min_periods=1).max()
+    upstream = pd.DataFrame(0.0, index=wide.index, columns=wide.columns)
+    for position, station in enumerate(STATIONS):
+        west = STATIONS[:position]
+        if west:
+            upstream[station] = recent[west].max(axis=1)
+    values = upstream.stack()
+    keys = pd.MultiIndex.from_frame(flagged[["timestamp", "station"]])
+    result = features.copy()
+    result["upstream_anomaly_60m"] = values.reindex(keys).to_numpy()
+    return result
 
 
 def build_dataset(flagged: pd.DataFrame) -> pd.DataFrame:
