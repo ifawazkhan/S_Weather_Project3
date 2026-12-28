@@ -175,7 +175,8 @@ def send_test_alert(live: bool, project_root: str | Path = PROJECT_ROOT) -> None
         return
     alerts.send_gmail(subject, body, settings)
     print(f"E-mail sent to {settings['ALERT_EMAIL_TO']}")
-    print(f"WhatsApp sent, Twilio message id {alerts.send_whatsapp(body, settings)}")
+    channel = "Telegram" if settings.get("CHAT_PROVIDER") == "telegram" else "WhatsApp (Twilio)"
+    print(f"{channel} message sent, id {alerts.send_whatsapp(body, settings)}")
 
 
 def main(argv: list[str] | None = None) -> int:
