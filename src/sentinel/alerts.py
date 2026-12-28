@@ -98,7 +98,12 @@ def should_send(last_sent: dict, station: str, kind: str, when: pd.Timestamp,
     # HINT 3: last_sent[key] = when
     #         return True
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement should_send() in src/sentinel/alerts.py - follow the HINT comments, then run: python check_progress.py")
+    key = (station, kind)
+    previous = last_sent.get(key)
+    if previous is not None and when - previous < pd.Timedelta(minutes=cooldown_minutes):
+        return False
+    last_sent[key] = when
+    return True
 
 
 def build_alerts(replay: pd.DataFrame, threshold: float = ALERT_THRESHOLD,
@@ -132,7 +137,23 @@ def build_alerts(replay: pd.DataFrame, threshold: float = ALERT_THRESHOLD,
     #                                "probability": probability, "detail": detail})
     # HINT 3: return pd.DataFrame(alerts, columns=ALERT_COLUMNS)
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement build_alerts() in src/sentinel/alerts.py - follow the HINT comments, then run: python check_progress.py")
+    alerts = []
+    last_sent = {}
+    for row, was_anomaly in zip(ordered.itertuples(), previous):
+        if row.is_anomaly and not was_anomaly:
+            kind = "ANOMALY"
+            probability = float("nan")
+            detail = f"anomaly now: {row.anomaly_reason} (max |z| {row.max_abs_z:.1f})"
+        elif row.probability >= threshold:
+            kind = "EARLY WARNING"
+            probability = row.probability
+            detail = f"anomaly expected within 30 min: {row.signals}"
+        else:
+            continue
+        if should_send(last_sent, row.station, kind, row.timestamp, cooldown_minutes):
+            alerts.append({"time": row.timestamp, "station": row.station, "kind": kind,
+                           "probability": probability, "detail": detail})
+    return pd.DataFrame(alerts, columns=ALERT_COLUMNS)
 
 
 def format_alert(alert) -> tuple[str, str]:
@@ -155,7 +176,19 @@ def format_alert(alert) -> tuple[str, str]:
     #             lines.append(f"Probability: {alert['probability']:.2f}")
     # HINT 3: return subject, "\n".join(lines)
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement format_alert() in src/sentinel/alerts.py - follow the HINT comments, then run: python check_progress.py")
+    time_text = f"{alert['time']:%d/%m/%Y %H:%M}"
+    lat, lon = STATION_COORDS[alert["station"]]
+    subject = f"[SG Sentinel] {alert['kind']} - {alert['station']} - {time_text}"
+    lines = [
+        f"SG Weather Sentinel - {alert['kind']}",
+        f"Station: {alert['station']} (Lat {lat:.2f} N, Long {lon:.2f} E)",
+        f"Time: {time_text}",
+    ]
+    if alert["kind"] == "EARLY WARNING":
+        lines.append(f"Probability: {alert['probability']:.2f}")
+    lines.append(f"Details: {alert['detail']}")
+    lines.append("Training exercise - simulated data, not an official warning.")
+    return subject, "\n".join(lines)
 
 
 def send_gmail(subject: str, body: str, settings: dict[str, str]) -> None:
@@ -173,7 +206,14 @@ def send_gmail(subject: str, body: str, settings: dict[str, str]) -> None:
     #             server.login(settings["GMAIL_ADDRESS"], settings["GMAIL_APP_PASSWORD"])
     #             server.send_message(message)
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement send_gmail() in src/sentinel/alerts.py - follow the HINT comments, then run: python check_progress.py")
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = settings["GMAIL_ADDRESS"]
+    message["To"] = settings["ALERT_EMAIL_TO"]
+    message.set_content(body)
+    with smtplib.SMTP_SSL(GMAIL_HOST, GMAIL_PORT, timeout=20) as server:
+        server.login(settings["GMAIL_ADDRESS"], settings["GMAIL_APP_PASSWORD"])
+        server.send_message(message)
 
 
 def send_whatsapp(body: str, settings: dict[str, str]) -> str:
@@ -184,12 +224,30 @@ def send_whatsapp(body: str, settings: dict[str, str]) -> str:
         auth = (account sid, auth token)          <- HTTP basic authentication
     Both numbers look like "whatsapp:+6591234567". Raise an error when Twilio says no (raise_for_status).
     """
+    if settings.get("CHAT_PROVIDER") == "telegram":
+        return send_telegram(body, settings)
     # HINT 1: url = TWILIO_URL.format(sid=settings["TWILIO_ACCOUNT_SID"])
     # HINT 2: response = requests.post(url, data={...}, auth=(settings["TWILIO_ACCOUNT_SID"], settings["TWILIO_AUTH_TOKEN"]), timeout=20)
     # HINT 3: response.raise_for_status()
     #         return response.json()["sid"]
     # YOUR CODE HERE
-    raise NotImplementedError("TODO: implement send_whatsapp() in src/sentinel/alerts.py - follow the HINT comments, then run: python check_progress.py")
+    url = TWILIO_URL.format(sid=settings["TWILIO_ACCOUNT_SID"])
+    response = requests.post(
+        url,
+        data={"From": settings["TWILIO_WHATSAPP_FROM"], "To": settings["WHATSAPP_TO"], "Body": body},
+        auth=(settings["TWILIO_ACCOUNT_SID"], settings["TWILIO_AUTH_TOKEN"]),
+        timeout=20,
+    )
+    response.raise_for_status()
+    return response.json()["sid"]
+
+
+def send_telegram(body: str, settings: dict[str, str]) -> str:
+    """Send one message through a Telegram bot and return the message id."""
+    url = f"https://api.telegram.org/bot{settings['TELEGRAM_BOT_TOKEN']}/sendMessage"
+    response = requests.post(url, json={"chat_id": settings["TELEGRAM_CHAT_ID"], "text": body}, timeout=20)
+    response.raise_for_status()
+    return str(response.json()["result"]["message_id"])
 
 
 # ---------------------------------------------------------------------------------------------
@@ -217,7 +275,8 @@ def dispatch_alerts(alerts: pd.DataFrame, settings: dict[str, str], outbox_file:
             try:
                 sid = send_whatsapp(body, settings)
                 summary["whatsapp_sent"] += 1
-                channels.append(f"WhatsApp {sid}")
+                chat = "Telegram" if settings.get("CHAT_PROVIDER") == "telegram" else "WhatsApp"
+                channels.append(f"{chat} {sid}")
                 time.sleep(3)
             except Exception as error:  # noqa: BLE001
                 summary["failures"] += 1
